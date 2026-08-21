@@ -81,40 +81,38 @@ validated before the request goes out, so you get a useful message instead of a
 `400`. An ACME key authorization digest is 43 characters and always fits.
 
 **Several values may share one name.** This is what a SAN certificate covering
-both `example.com` and `*.example.com` needs, and it works — but add them in one
-call. A value added to a name that already *answers* with one stays invisible for
-about 300 seconds; see the propagation section below.
+both `example.com` and `*.example.com` needs, and it works. Two values on one
+name are no slower to publish than one.
 
 **Deleting only affects records this API created.** Records added by hand in the
 web interface are reported as not found. Deleting something that is not there is
 not an error, but it is not reported as deleted either.
 
-**Propagation is not instant, and what governs it is not the nameservers.**
-Measured against a live zone by querying each authoritative nameserver directly:
+**Propagation is not instant, and how long it takes varies more than is
+comfortable.** The API confirms an add or a remove immediately; when the
+authoritative nameservers start answering with it is a separate matter, and not
+one this package can influence. Measured by querying each of the zone's
+authoritative nameservers directly:
 
 | Operation | Visible on all authoritative nameservers after |
 | --- | --- |
-| add, on a name with no records yet | 23–27 s |
-| add, alongside values sent in the *same* call | the same 23–27 s |
-| add, on a name that already answers with a value | ~301 s |
-| remove | ~307 s |
+| add, on a name with no records yet | 6 s, 26 s and 36 s in three runs within the hour |
+| add, two values on one fresh name | 6 s — no slower than a single value |
+| add, from a CI runner rather than a workstation | over 120 s on one occasion, on a name and shape that took 6 s locally |
+| remove | ~307 s, consistently |
 
-Those 300 s are the record's own TTL. eDNS answers a challenge name from a
-generation that lives for the TTL rather than publishing each change straight
-through, so a name that already answers keeps its answer until the generation
-expires. Exactly when a generation is minted is not something these measurements
-pin down — only that a fresh name is fast and a name in flight is not.
+The one figure that repeats is the removal: 307 s is almost exactly the 300 s
+record TTL, which says eDNS lets a removed answer expire rather than pushing the
+change. The spread on the add side has no explanation here that the measurements
+actually support, so treat the fast cases as luck, not as the contract.
 
 The removal lag is the least of it: ACME validation succeeds as long as *some*
 TXT record at the name carries the expected value, so a record left over from a
 previous run does no harm while it fades.
 
-For ACME this is usually invisible, because a client presents *all* challenges of
-an order before it waits for any of them: two values for `example.com` and
-`*.example.com` go out in one `AppendRecords` call and appear together. It bites
-on the second pass — a retried order, or a re-issuance while the previous value
-is still visible. Allow for it: a propagation timeout of **10 minutes** rather
-than the two-minute default is the honest setting for this API.
+What follows for a caller: **give the propagation check a generous budget.** Ten
+minutes rather than the two-minute default. A tight timeout does not make eDNS
+faster; it just turns a slow publish into a failed certificate.
 
 **A recursive resolver in the path adds your zone's SOA minimum on top.** A
 challenge name does not exist before the first issuance, and that NXDOMAIN is

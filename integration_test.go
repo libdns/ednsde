@@ -44,13 +44,16 @@ func uniqueName(t *testing.T) string {
 }
 
 // propagationTimeout bounds how long we wait for a record to show up on all
-// authoritative nameservers. Measured on a live zone, a name that did not exist
-// before answers after 23 to 27 seconds, so this leaves generous headroom.
+// authoritative nameservers.
 //
-// It only holds because every test below works on a name of its own. A value
-// added to a name that *already* answers with one takes about 300 seconds to
-// appear -- see the propagation section of the README.
-const propagationTimeout = 2 * time.Minute
+// Six minutes, which is far more than the usual figure. Publishing a new
+// challenge record has been observed to take anywhere from 6 to 36 seconds from
+// one machine and over two minutes from a CI runner at the same hour, and
+// removals consistently take about 307 seconds. None of that is under this
+// package's control -- the API confirms every one of those calls immediately --
+// so a tight budget here fails the provider for the host's latency. See the
+// propagation section of the README.
+const propagationTimeout = 6 * time.Minute
 
 func testProvider(t *testing.T) (*Provider, string) {
 	t.Helper()
@@ -208,11 +211,11 @@ func TestIntegrationRoundTrip(t *testing.T) {
 // both "example.com" and "*.example.com" produces: two different challenge
 // values on the very same record name.
 //
-// Both are appended in one call, before anything has queried the name -- which
-// is what an ACME client does, since acmez presents every challenge of an order
-// before it waits for any of them. That ordering is what keeps this test inside
-// propagationTimeout: adding the second value *after* the name already answers
-// costs about 300 seconds instead.
+// Both go out in one AppendRecords call, which is how an ACME client arrives
+// here: it presents every challenge of an order before it waits for any of
+// them. Two values on one name are no slower to publish than one, measured, but
+// the measurement varies enough that this test needs the full
+// propagationTimeout rather than the seconds it usually takes.
 func TestIntegrationTwoValuesShareOneName(t *testing.T) {
 	p, zone := testProvider(t)
 	ctx := context.Background()
