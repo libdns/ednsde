@@ -132,12 +132,12 @@ func (p *Provider) do(ctx context.Context, req apiRequest) (*apiData, error) {
 	}
 
 	var lastErr error
-	for attempt := 1; attempt <= maxAttempts; attempt++ {
-		if attempt > 1 {
+	for attempt := range maxAttempts {
+		if attempt > 0 {
 			select {
 			case <-ctx.Done():
 				return nil, ctx.Err()
-			case <-time.After(time.Duration(attempt-1) * retryBackoff):
+			case <-time.After(time.Duration(attempt) * retryBackoff):
 			}
 		}
 
