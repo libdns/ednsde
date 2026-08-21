@@ -1,0 +1,37 @@
+name: Integration
+
+# Deliberately manual. These tests authenticate with a real eDNS access token
+# and create records in a real, production DNS zone -- there is no separate test
+# zone. Running them on every push would put credentials into every build and
+# leave stray records behind whenever a run is cancelled.
+on:
+  workflow_dispatch:
+    inputs:
+      zone:
+        description: The eDNS zone to test against
+        required: true
+        default: winkler.tel
+
+permissions:
+  contents: read
+
+jobs:
+  integration:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+
+      - name: go test -tags integration
+        env:
+          EDNS_TOKEN: ${{ secrets.EDNS_TOKEN }}
+          EDNS_TEST_ZONE: ${{ inputs.zone }}
+        run: |
+          if [ -z "$EDNS_TOKEN" ]; then
+            echo "The EDNS_TOKEN repository secret is not set."
+            exit 1
+          fi
+          go test -tags integration -v -timeout 15m ./...

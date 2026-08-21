@@ -1,0 +1,10 @@
+# Go workspace files belong to the developer's checkout, not to the module.
+go.work
+go.work.sum
+
+# Editors
+.idea/
+.vscode/
+
+# Never commit credentials.
+.env
