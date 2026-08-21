@@ -46,13 +46,16 @@ func uniqueName(t *testing.T) string {
 // propagationTimeout bounds how long we wait for a record to show up on all
 // authoritative nameservers.
 //
-// Six minutes, which is far more than the usual figure. Publishing a new
-// challenge record has been observed to take anywhere from 6 to 36 seconds from
-// one machine and over two minutes from a CI runner at the same hour, and
-// removals consistently take about 307 seconds. None of that is under this
-// package's control -- the API confirms every one of those calls immediately --
-// so a tight budget here fails the provider for the host's latency. See the
-// propagation section of the README.
+// Six minutes, which is far more than any single measurement. waitForTXT
+// insists on *every* nameserver, and the zone's two servers pick a change up
+// independently: measured 17 s on one and 66 s on the other for the same
+// record, then the reverse ordering on the next one. Waiting for all of them
+// therefore always pays the slower server, which makes this stricter than
+// CertMagic, which is satisfied by the first server that carries the value.
+//
+// Deliberately so -- "both servers agree" is the property worth asserting -- but
+// it means the budget has to cover the slow tail of something the API confirms
+// instantly and this package cannot influence. See the README.
 const propagationTimeout = 6 * time.Minute
 
 func testProvider(t *testing.T) (*Provider, string) {

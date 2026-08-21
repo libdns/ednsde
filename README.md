@@ -88,31 +88,47 @@ name are no slower to publish than one.
 web interface are reported as not found. Deleting something that is not there is
 not an error, but it is not reported as deleted either.
 
-**Propagation is not instant, and how long it takes varies more than is
-comfortable.** The API confirms an add or a remove immediately; when the
-authoritative nameservers start answering with it is a separate matter, and not
-one this package can influence. Measured by querying each of the zone's
-authoritative nameservers directly:
+**Propagation is not instant, and the zone's nameservers do not move together.**
+The API confirms an add or a remove immediately; when each authoritative
+nameserver starts answering with it is a separate matter, and not one this
+package can influence.
 
-| Operation | Visible on all authoritative nameservers after |
-| --- | --- |
-| add, on a name with no records yet | 6 s, 26 s and 36 s in three runs within the hour |
-| add, two values on one fresh name | 6 s — no slower than a single value |
-| add, from a CI runner rather than a workstation | over 120 s on one occasion, on a name and shape that took 6 s locally |
-| remove | ~307 s, consistently |
+Four records were published a minute apart and watched by querying both of the
+zone's nameservers directly, from two machines on different continents at the
+same time:
 
-The one figure that repeats is the removal: 307 s is almost exactly the 300 s
-record TTL, which says eDNS lets a removed answer expire rather than pushing the
-change. The spread on the add side has no explanation here that the measurements
-actually support, so treat the fast cases as luck, not as the contract.
+| Record | visible on `ns4` after | visible on `ns3` after |
+| --- | --- | --- |
+| 1 | **17 s** | 66 s |
+| 2 | 17 s | 29 s |
+| 3 | 65 s | **26 s** |
+| 4 | 27 s | 27 s |
 
-The removal lag is the least of it: ACME validation succeeds as long as *some*
-TXT record at the name carries the expected value, so a record left over from a
+So one server can be four times slower than the other on one record and faster
+on the next. Each flips atomically — a burst of 20 queries per server never
+caught a half-updated answer, and never saw two SOA serials behind one address —
+so this is two servers picking a change up independently, not a fleet of
+instances drifting apart.
+
+The two observers agreed on every one of those eight moments to within three
+seconds, so **where you look from does not matter**; only which of the two
+servers you ask.
+
+Removal is the one figure that repeats: **~307 s**, almost exactly the 300 s
+record TTL, so eDNS lets a removed answer expire rather than pushing the change.
+It is also the least of it — ACME validation succeeds as long as *some* TXT
+record at the name carries the expected value, so a record left over from a
 previous run does no harm while it fades.
 
-What follows for a caller: **give the propagation check a generous budget.** Ten
-minutes rather than the two-minute default. A tight timeout does not make eDNS
-faster; it just turns a slow publish into a failed certificate.
+Two values on one name are no slower to publish than one.
+
+What follows for a caller: **give the propagation check a generous budget** —
+ten minutes rather than the two-minute default. How much of the spread you
+actually feel depends on how your client checks. CertMagic is satisfied by the
+first authoritative server that carries the value, so it usually rides on the
+faster one; but it treats an NXDOMAIN from an earlier-listed server as "not
+ready" and gives up that round, so a lagging server still costs you. A check
+that insists on *every* server always pays the slower one.
 
 **A recursive resolver in the path adds your zone's SOA minimum on top.** A
 challenge name does not exist before the first issuance, and that NXDOMAIN is
