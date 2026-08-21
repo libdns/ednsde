@@ -1,4 +1,4 @@
-# libdns-ednsde
+# eDNS for libdns
 
 [![Go Reference](https://pkg.go.dev/badge/github.com/libdns/ednsde.svg)](https://pkg.go.dev/github.com/libdns/ednsde)
 
@@ -8,7 +8,7 @@ challenge API** (`https://dns-challenge.edns.de`) offered by [edns.de](https://e
 It exists so that [Caddy](https://caddyserver.com), [CertMagic](https://github.com/caddyserver/certmagic)
 or any other libdns consumer can solve ACME **DNS-01** challenges for zones
 hosted at eDNS — including wildcard certificates. For Caddy, use the module
-wrapper: [caddy-dns-ednsde](https://github.com/chris299/caddy-dns-ednsde).
+wrapper: [caddy-dns/ednsde](https://github.com/caddy-dns/ednsde).
 
 ## Scope: challenge records only
 
@@ -81,40 +81,53 @@ validated before the request goes out, so you get a useful message instead of a
 `400`. An ACME key authorization digest is 43 characters and always fits.
 
 **Several values may share one name.** This is what a SAN certificate covering
-both `example.com` and `*.example.com` needs, and it works.
+both `example.com` and `*.example.com` needs, and it works — but add them in one
+call. A value added to a name that already *answers* with one stays invisible for
+about 300 seconds; see the propagation section below.
 
 **Deleting only affects records this API created.** Records added by hand in the
 web interface are reported as not found. Deleting something that is not there is
 not an error, but it is not reported as deleted either.
 
-**Propagation is not instant, and removal is much slower than creation.**
-Measured against a live zone (`winkler.tel`, nameservers `ns3`/`ns4.edns.de`):
+**Propagation is not instant, and what governs it is not the nameservers.**
+Measured against a live zone by querying each authoritative nameserver directly:
 
 | Operation | Visible on all authoritative nameservers after |
 | --- | --- |
-| add, on a name that did not exist before | ~23 s |
-| add, on a name that already has records | immediately |
+| add, on a name with no records yet | 23–27 s |
+| add, alongside values sent in the *same* call | the same 23–27 s |
+| add, on a name that already answers with a value | ~301 s |
 | remove | ~307 s |
 
-That removal figure is almost exactly the 300 s record TTL, which suggests eDNS
-serves these answers from a cache that expires rather than pushing the change.
-It matters less than it looks: ACME validation succeeds as long as *some* TXT
-record at the name carries the expected value, so a lingering record from a
-previous run does no harm.
+Those 300 s are the record's own TTL. eDNS answers a challenge name from a
+generation that lives for the TTL rather than publishing each change straight
+through, so a name that already answers keeps its answer until the generation
+expires. Exactly when a generation is minted is not something these measurements
+pin down — only that a fresh name is fast and a name in flight is not.
 
-**Your zone's SOA minimum matters more than any of these numbers.** A challenge
-name does not exist before the first issuance, so the first lookup of it returns
-NXDOMAIN — and that negative answer is cached for the SOA minimum. Until it
-expires, an ACME client's propagation check cannot find the name's authoritative
-servers and will report "not ready", however promptly this package did its job.
-Check it, and keep it low:
+The removal lag is the least of it: ACME validation succeeds as long as *some*
+TXT record at the name carries the expected value, so a record left over from a
+previous run does no harm while it fades.
+
+For ACME this is usually invisible, because a client presents *all* challenges of
+an order before it waits for any of them: two values for `example.com` and
+`*.example.com` go out in one `AppendRecords` call and appear together. It bites
+on the second pass — a retried order, or a re-issuance while the previous value
+is still visible. Allow for it: a propagation timeout of **10 minutes** rather
+than the two-minute default is the honest setting for this API.
+
+**A recursive resolver in the path adds your zone's SOA minimum on top.** A
+challenge name does not exist before the first issuance, and that NXDOMAIN is
+cached for the SOA minimum (RFC 2308). This does *not* apply to CertMagic's own
+check, which queries the authoritative nameservers directly unless you configure
+`resolvers`; it does apply if you configure them, and to any client that checks
+recursively. If that is your setup, check the minimum and keep it low:
 
 ```sh
 dig +short SOA example.com | awk '{print "negative TTL:", $NF}'
 ```
 
-At 86400 a first issuance can stall for a day. At 300 it costs at most five
-minutes, once.
+At 86400 a first issuance can stall for a day. At 300 it costs five minutes once.
 
 **Retries.** Connection errors, `429` and `5xx` are retried up to three times
 with a short backoff, as libdns expects. `4xx` responses are returned
