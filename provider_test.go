@@ -68,7 +68,7 @@ func success(resultCode int, result string) func(http.ResponseWriter, int) {
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusOK)
 		_, _ = io.WriteString(w, `{"status":200,"message":"Success","data":{`+
-			`"action":"addChallengeRecord","domain":"winkler.tel",`+
+			`"action":"addChallengeRecord","domain":"example.com",`+
 			`"challenge_token":"`+validValue+`",`+
 			`"result":"`+result+`","result_code":`+strconv.Itoa(resultCode)+`}}`)
 	}
@@ -97,7 +97,7 @@ func TestAppendRecords(t *testing.T) {
 	}{
 		{
 			name:       "record added",
-			zone:       "winkler.tel.",
+			zone:       "example.com.",
 			record:     libdns.TXT{Name: "_acme-challenge", Text: validValue},
 			respond:    success(1, "Challenge record added"),
 			wantCalls:  1,
@@ -106,7 +106,7 @@ func TestAppendRecords(t *testing.T) {
 		},
 		{
 			name:       "already exists is still success",
-			zone:       "winkler.tel.",
+			zone:       "example.com.",
 			record:     libdns.TXT{Name: "_acme-challenge", Text: validValue},
 			respond:    success(2, "Challenge record already exists"),
 			wantCalls:  1,
@@ -115,7 +115,7 @@ func TestAppendRecords(t *testing.T) {
 		},
 		{
 			name:       "multi-label name is passed through verbatim",
-			zone:       "winkler.tel.",
+			zone:       "example.com.",
 			record:     libdns.TXT{Name: "_acme-challenge.vault", Text: validValue},
 			respond:    success(1, "Challenge record added"),
 			wantCalls:  1,
@@ -126,7 +126,7 @@ func TestAppendRecords(t *testing.T) {
 			// libdns.RelativeName returns "@" for the zone apex; the eDNS API
 			// rejects an empty subdomain with 400, so the key must be omitted.
 			name:        "apex omits the subdomain key entirely",
-			zone:        "winkler.tel.",
+			zone:        "example.com.",
 			record:      libdns.TXT{Name: "@", Text: validValue},
 			respond:     success(1, "Challenge record added"),
 			wantCalls:   1,
@@ -135,37 +135,37 @@ func TestAppendRecords(t *testing.T) {
 		},
 		{
 			name:    "non-TXT record is rejected before any request",
-			zone:    "winkler.tel.",
+			zone:    "example.com.",
 			record:  libdns.RR{Name: "www", Type: "A", Data: "192.0.2.1"},
 			wantErr: "only TXT records",
 		},
 		{
 			name:    "value shorter than 10 characters is rejected",
-			zone:    "winkler.tel.",
+			zone:    "example.com.",
 			record:  libdns.TXT{Name: "_acme-challenge", Text: "tooshort"},
 			wantErr: "between 10 and 64",
 		},
 		{
 			name:    "value longer than 64 characters is rejected",
-			zone:    "winkler.tel.",
+			zone:    "example.com.",
 			record:  libdns.TXT{Name: "_acme-challenge", Text: strings.Repeat("x", 65)},
 			wantErr: "between 10 and 64",
 		},
 		{
 			name:    "value containing whitespace is rejected",
-			zone:    "winkler.tel.",
+			zone:    "example.com.",
 			record:  libdns.TXT{Name: "_acme-challenge", Text: "abcde 12345xyz"},
 			wantErr: "whitespace",
 		},
 		{
 			name:    "label starting with a hyphen is rejected",
-			zone:    "winkler.tel.",
+			zone:    "example.com.",
 			record:  libdns.TXT{Name: "-sub", Text: validValue},
 			wantErr: "hyphen",
 		},
 		{
 			name:    "trailing dot in the name is rejected",
-			zone:    "winkler.tel.",
+			zone:    "example.com.",
 			record:  libdns.TXT{Name: "sub.", Text: validValue},
 			wantErr: "dot",
 		},
@@ -220,7 +220,7 @@ func TestAppendRecords(t *testing.T) {
 			if req.Body.Action != actionAdd {
 				t.Errorf("want action %q, got %q", actionAdd, req.Body.Action)
 			}
-			if req.Body.Domain != "winkler.tel" {
+			if req.Body.Domain != "example.com" {
 				t.Errorf("want domain without trailing dot, got %q", req.Body.Domain)
 			}
 			if req.Body.ChallengeToken != validValue {
@@ -301,7 +301,7 @@ func TestDeleteRecords(t *testing.T) {
 			api := newFakeAPI(t, respond)
 			p := api.provider()
 
-			out, err := p.DeleteRecords(context.Background(), "winkler.tel.", []libdns.Record{tc.record})
+			out, err := p.DeleteRecords(context.Background(), "example.com.", []libdns.Record{tc.record})
 
 			if tc.wantErr != "" {
 				if err == nil || !strings.Contains(err.Error(), tc.wantErr) {
@@ -371,7 +371,7 @@ func TestAPIErrors(t *testing.T) {
 			api := newFakeAPI(t, apiErrorResponse(tc.status, tc.message))
 			p := api.provider()
 
-			_, err := p.AppendRecords(context.Background(), "winkler.tel.",
+			_, err := p.AppendRecords(context.Background(), "example.com.",
 				[]libdns.Record{libdns.TXT{Name: "_acme-challenge", Text: validValue}})
 
 			if err == nil {
@@ -407,7 +407,7 @@ func TestRetryRecovers(t *testing.T) {
 	})
 	p := api.provider()
 
-	out, err := p.AppendRecords(context.Background(), "winkler.tel.",
+	out, err := p.AppendRecords(context.Background(), "example.com.",
 		[]libdns.Record{libdns.TXT{Name: "_acme-challenge", Text: validValue}})
 	if err != nil {
 		t.Fatalf("want the retry to succeed, got %v", err)
@@ -430,7 +430,7 @@ func TestContextCancellation(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
 	defer cancel()
 
-	_, err := p.AppendRecords(ctx, "winkler.tel.",
+	_, err := p.AppendRecords(ctx, "example.com.",
 		[]libdns.Record{libdns.TXT{Name: "_acme-challenge", Text: validValue}})
 	if err == nil {
 		t.Fatal("want a context error, got nil")

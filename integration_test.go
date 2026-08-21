@@ -3,7 +3,7 @@
 // These tests talk to the real eDNS challenge API and write into a real zone.
 // They are excluded from normal builds; run them with:
 //
-//	EDNS_TOKEN=... EDNS_TEST_ZONE=winkler.tel go test -tags integration -v ./...
+//	EDNS_TOKEN=... EDNS_TEST_ZONE=example.com go test -tags integration -v ./...
 //
 // Every record they create is removed again, including when an assertion fails.
 package ednsde
@@ -44,8 +44,12 @@ func uniqueName(t *testing.T) string {
 }
 
 // propagationTimeout bounds how long we wait for a record to show up on all
-// authoritative nameservers. Measured against winkler.tel, a newly created name
-// took about 28 seconds, so this leaves generous headroom.
+// authoritative nameservers. Measured on a live zone, a name that did not exist
+// before answers after 23 to 27 seconds, so this leaves generous headroom.
+//
+// It only holds because every test below works on a name of its own. A value
+// added to a name that *already* answers with one takes about 300 seconds to
+// appear -- see the propagation section of the README.
 const propagationTimeout = 2 * time.Minute
 
 func testProvider(t *testing.T) (*Provider, string) {
@@ -203,6 +207,12 @@ func TestIntegrationRoundTrip(t *testing.T) {
 // TestIntegrationTwoValuesShareOneName covers the layout a SAN certificate for
 // both "example.com" and "*.example.com" produces: two different challenge
 // values on the very same record name.
+//
+// Both are appended in one call, before anything has queried the name -- which
+// is what an ACME client does, since acmez presents every challenge of an order
+// before it waits for any of them. That ordering is what keeps this test inside
+// propagationTimeout: adding the second value *after* the name already answers
+// costs about 300 seconds instead.
 func TestIntegrationTwoValuesShareOneName(t *testing.T) {
 	p, zone := testProvider(t)
 	ctx := context.Background()
